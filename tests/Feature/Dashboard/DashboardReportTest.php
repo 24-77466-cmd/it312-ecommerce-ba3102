@@ -51,6 +51,7 @@ class DashboardReportTest extends TestCase
         $this->get(route('admin.dashboard'))->assertRedirect();
         $this->actingAs($customer)->get(route('admin.dashboard'))->assertForbidden();
         $this->actingAs($customer)->get(route('admin.reports.sales'))->assertForbidden();
+        $this->actingAs($customer)->get(route('admin.reports.export'))->assertForbidden();
     }
 
     public function test_dashboard_figures_match_the_orders(): void
@@ -117,6 +118,32 @@ class DashboardReportTest extends TestCase
 
         $this->actingAs($admin)
             ->get(route('admin.reports.sales', ['from' => '2026-02-10', 'to' => '2026-02-01']))
+            ->assertSessionHasErrors('to');
+    }
+
+    public function test_admin_can_export_sales_report_as_csv(): void
+    {
+        $this->makeOrder(Order::PAID, 450, ['Kapeng Barako 250g' => 2], '2026-02-15');
+        $admin = User::where('email', 'admin@shop.test')->first();
+
+        $response = $this->actingAs($admin)
+            ->get(route('admin.reports.export', ['from' => '2026-02-01', 'to' => '2026-02-28']));
+
+        $response->assertOk();
+        $this->assertStringStartsWith('text/csv', (string) $response->headers->get('Content-Type'));
+
+        $csv = $response->streamedContent();
+        $this->assertStringContainsString('Total sales', $csv);
+        $this->assertStringContainsString('450.00', $csv);
+        $this->assertStringContainsString('Kapeng Barako 250g', $csv);
+    }
+
+    public function test_export_rejects_a_range_that_ends_before_it_starts(): void
+    {
+        $admin = User::where('email', 'admin@shop.test')->first();
+
+        $this->actingAs($admin)
+            ->get(route('admin.reports.export', ['from' => '2026-02-10', 'to' => '2026-02-01']))
             ->assertSessionHasErrors('to');
     }
 }
